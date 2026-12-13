@@ -131,6 +131,8 @@ const LS_CALENDAR_EVENTS = 'way-of-calendar-events';
 const LS_TASK_LISTS = 'way-of-task-lists';
 /** Fibonacci complexity levels used for milestones (summary → technical spec). */
 const FIBONACCI_LEVELS = [1, 2, 3, 5, 8];
+/** Canonical JSON under `workspace/` that stores every task list on the board (`{ "lists": [...] }`). */
+const TASK_LISTS_WORKSPACE_PATH = 'tasks/task-lists.json';
 
 const DEFAULT_TASK_LISTS = [
   {
@@ -1714,6 +1716,13 @@ export default function App() {
     () => (Array.isArray(tasksFolderNode?.children) ? tasksFolderNode.children : []),
     [tasksFolderNode]
   );
+  const taskListsJsonTreeNode = useMemo(
+    () => findFirstNodeById(projectData, TASK_LISTS_WORKSPACE_PATH),
+    [projectData]
+  );
+  const openTaskListsJsonFile = () => {
+    if (taskListsJsonTreeNode) handleSelect(taskListsJsonTreeNode);
+  };
 
   if (!isLoggedIn) {
     return <LoginPage onLoggedIn={completeLogin} dark={dark} onToggleDark={toggleDark} />;
@@ -2386,17 +2395,48 @@ export default function App() {
                 <div className="mx-auto w-full max-w-4xl space-y-8">
                 {!activeTaskListId ? (
                   <>
+                    <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50/95 px-4 py-3 dark:border-sky-800/50 dark:bg-sky-950/40 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <FileText className="mt-0.5 shrink-0 text-sky-600 dark:text-sky-400" size={22} strokeWidth={2} aria-hidden />
+                        <div className="min-w-0 text-[11px] leading-relaxed">
+                          <p className="font-bold text-slate-900 dark:text-slate-100">Board = UI on a real file</p>
+                          <p className="mt-1 text-slate-600 dark:text-slate-400">
+                            All lists and tasks are stored in{' '}
+                            <code className="rounded bg-white px-1 py-px font-mono text-[10px] text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+                              workspace/tasks/task-lists.json
+                            </code>
+                            . This page only shows that data in a friendlier layout — the file under{' '}
+                            <code className="font-mono text-[10px]">workspace/tasks/</code> is the source of truth.
+                            {projectData.liveFiles ? (
+                              <span className="font-medium text-slate-700 dark:text-slate-300">
+                                {' '}
+                                Edits sync to disk over the dev API.
+                              </span>
+                            ) : (
+                              <span className="font-medium text-amber-800 dark:text-amber-200/90">
+                                {' '}
+                                Run <code className="font-mono text-[10px]">npm run dev</code> to save changes to that file.
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      {taskListsJsonTreeNode ? (
+                        <button
+                          type="button"
+                          onClick={openTaskListsJsonFile}
+                          className="shrink-0 rounded-xl border border-sky-400/70 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-wider text-sky-900 shadow-sm hover:bg-sky-100 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-100 dark:hover:bg-slate-800"
+                        >
+                          Open task-lists.json
+                        </button>
+                      ) : null}
+                    </div>
+
                     <div className="flex flex-col gap-4 border-b-2 border-slate-200 pb-4 dark:border-slate-700 sm:flex-row sm:items-end sm:justify-between">
                       <div>
                         <h2 className="text-3xl font-black uppercase tracking-tight text-slate-900 dark:text-slate-100">Task lists</h2>
                         <p className="mt-1 text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
                           {taskLists.length} list{taskLists.length === 1 ? '' : 's'} · click one to open
-                        </p>
-                        <p className="mt-2 max-w-xl text-[11px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-                          With <code className="rounded bg-slate-100 px-1 py-px font-mono text-[10px] dark:bg-slate-800">npm run dev</code>, the board matches{' '}
-                          <code className="rounded bg-slate-100 px-1 py-px font-mono text-[10px] dark:bg-slate-800">workspace/tasks/task-lists.json</code>
-                          . The sidebar selects the <code className="font-mono text-[10px]">tasks</code> folder (like DOCS for docs); open any file there for a
-                          doc-style viewer — <code className="font-mono text-[10px]">task-lists.json</code> previews the live <code className="font-mono text-[10px]">{`{ "lists": ... }`}</code> data.
                         </p>
                       </div>
                       <div className="rounded-xl bg-indigo-50 px-4 py-2 text-xs font-black text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
@@ -2491,6 +2531,30 @@ export default function App() {
                       <div className="rounded-xl bg-indigo-50 px-4 py-2 text-xs font-black text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
                         Fibonacci Grouping
                       </div>
+                    </div>
+
+                    <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50/95 px-4 py-3 dark:border-sky-800/50 dark:bg-sky-950/40 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <FileText className="mt-0.5 shrink-0 text-sky-600 dark:text-sky-400" size={22} strokeWidth={2} aria-hidden />
+                        <div className="min-w-0 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">This list is stored in </span>
+                          <code className="rounded bg-white px-1 py-px font-mono text-[10px] text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+                            workspace/tasks/task-lists.json
+                          </code>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200"> — </span>
+                          same file for every list; use &quot;Open file&quot; to see raw{' '}
+                          <code className="font-mono text-[10px]">{`{ "lists": ... }`}</code>.
+                        </div>
+                      </div>
+                      {taskListsJsonTreeNode ? (
+                        <button
+                          type="button"
+                          onClick={openTaskListsJsonFile}
+                          className="shrink-0 rounded-xl border border-sky-400/70 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-wider text-sky-900 shadow-sm hover:bg-sky-100 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-100 dark:hover:bg-slate-800"
+                        >
+                          Open task-lists.json
+                        </button>
+                      ) : null}
                     </div>
 
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">

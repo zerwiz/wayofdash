@@ -3,6 +3,10 @@ import mermaid from 'mermaid';
 import { TransformWrapper, TransformComponent, useControls } from 'react-zoom-pan-pinch';
 import { ZoomIn, ZoomOut, RotateCcw, Scan } from 'lucide-react';
 
+/** react-zoom-pan-pinch: allow deep zoom-in on large / fine-grained diagrams (toolbar + wheel + pinch). */
+const DIAGRAM_MIN_SCALE = 0.08;
+const DIAGRAM_MAX_SCALE = 64;
+
 const btnClass =
   'p-2 rounded-lg text-slate-600 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:border-slate-600';
 
@@ -14,7 +18,7 @@ function DiagramZoomToolbar() {
       <button type="button" onClick={() => zoomOut(0.2, 200)} className={btnClass} title="Zoom out" aria-label="Zoom out">
         <ZoomOut size={18} strokeWidth={2.25} />
       </button>
-      <button type="button" onClick={() => zoomIn(0.2, 200)} className={btnClass} title="Zoom in" aria-label="Zoom in">
+      <button type="button" onClick={() => zoomIn(0.35, 200)} className={btnClass} title="Zoom in" aria-label="Zoom in">
         <ZoomIn size={18} strokeWidth={2.25} />
       </button>
       <button type="button" onClick={() => centerView(1, 200)} className={btnClass} title="Center" aria-label="Center view">
@@ -27,10 +31,65 @@ function DiagramZoomToolbar() {
   );
 }
 
+/**
+ * Content size for zoom: DOM layout + SVG user-space bounds (huge flowcharts often need getBBox()).
+ */
+function measureDiagramSize(content, svg) {
+  let cw = Math.max(content.scrollWidth, content.offsetWidth, 1);
+  let ch = Math.max(content.scrollHeight, content.offsetHeight, 1);
+  try {
+    const box = svg.getBBox();
+    if (Number.isFinite(box.width) && Number.isFinite(box.height) && box.width > 2 && box.height > 2) {
+      cw = Math.max(cw, box.width);
+      ch = Math.max(ch, box.height);
+    }
+  } catch {
+    /* ignore */
+  }
+  return { cw, ch };
+}
+
+/**
+ * After layout, pick a scale well above "fit entire graph" so huge Mermaid SVGs
+ * very large Mermaid SVGs open readable — not a full-map hairline.
+ */
+function applyReadableInitialZoom(api) {
+  const inst = api?.instance;
+  if (!inst?.wrapperComponent || !inst?.contentComponent) return;
+  const wrapper = inst.wrapperComponent;
+  const content = inst.contentComponent;
+  const svg = content.querySelector('svg');
+  if (!svg) return;
+
+  const ww = wrapper.clientWidth;
+  const wh = wrapper.clientHeight;
+  if (ww < 16 || wh < 16) return;
+
+  const { cw, ch } = measureDiagramSize(content, svg);
+  const fit = Math.min(ww / cw, wh / ch);
+
+  let startScale;
+  if (fit >= 1) {
+    startScale = Math.min(DIAGRAM_MAX_SCALE, Math.max(1, Math.min(fit * 0.92, 2.25)));
+  } else {
+    const boost = fit < 0.03 ? 120 : fit < 0.08 ? 80 : fit < 0.18 ? 52 : 32;
+    let s = fit * boost;
+    const floor = fit < 0.05 ? 5 : fit < 0.15 ? 3.5 : 2.5;
+    s = Math.max(floor, s);
+    startScale = Math.min(DIAGRAM_MAX_SCALE, s);
+    if (startScale < DIAGRAM_MIN_SCALE) startScale = DIAGRAM_MIN_SCALE;
+  }
+
+  api.centerView(startScale, 0);
+}
+
 export default function MermaidDiagram({ definition, isDark = false }) {
   const containerRef = useRef(null);
+  const transformRef = useRef(null);
   const reactId = useId().replace(/:/g, '');
   const serial = useRef(0);
+  const zoomPassRef = useRef(0);
+  const zoomRetryRef = useRef(null);
   const text = typeof definition === 'string' ? definition.trim() : '';
 
   useEffect(() => {
@@ -46,6 +105,8 @@ export default function MermaidDiagram({ definition, isDark = false }) {
       flowchart: { htmlLabels: true, curve: 'basis' },
       /* Default maxTextSize is 50_000; large mindmaps (e.g. deep Fibonacci trees) exceed it. */
       maxTextSize: 2_000_000,
+      /* Default maxEdges is 500; fibonacci-architecture.mmd and similar exceed it (secure global only). */
+      maxEdges: 50_000,
     });
 
     if (!text) {
@@ -66,6 +127,21 @@ export default function MermaidDiagram({ definition, isDark = false }) {
         if (cancelled || containerRef.current !== el) return;
         el.innerHTML = svg;
         bindFunctions?.(el);
+
+        const pass = ++zoomPassRef.current;
+        const runZoom = () => {
+          if (cancelled || pass !== zoomPassRef.current) return;
+          applyReadableInitialZoom(transformRef.current);
+        };
+        requestAnimationFrame(() => {
+          requestAnimationFrame(runZoom);
+        });
+        if (zoomRetryRef.current) window.clearTimeout(zoomRetryRef.current);
+        zoomRetryRef.current = window.setTimeout(() => {
+          zoomRetryRef.current = null;
+          if (cancelled || pass !== zoomPassRef.current) return;
+          applyReadableInitialZoom(transformRef.current);
+        }, 120);
       })
       .catch((err) => {
         if (cancelled || containerRef.current !== el) return;
@@ -76,18 +152,23 @@ export default function MermaidDiagram({ definition, isDark = false }) {
 
     return () => {
       cancelled = true;
+      if (zoomRetryRef.current) {
+        window.clearTimeout(zoomRetryRef.current);
+        zoomRetryRef.current = null;
+      }
     };
   }, [text, reactId, isDark]);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden shadow-inner dark:border-slate-700 dark:bg-slate-900/50">
       <TransformWrapper
+        ref={transformRef}
         key={`${isDark ? 'd' : 'l'}-${text || 'empty'}`}
         initialScale={1}
-        minScale={0.12}
-        maxScale={8}
+        minScale={DIAGRAM_MIN_SCALE}
+        maxScale={DIAGRAM_MAX_SCALE}
         limitToBounds={false}
-        centerOnInit
+        centerOnInit={false}
         /* smooth wheel zoom multiplies step × |deltaY| — huge jumps on trackpads */
         smooth={false}
         wheel={{ step: 0.055 }}
@@ -109,7 +190,7 @@ export default function MermaidDiagram({ definition, isDark = false }) {
           >
             <div
               ref={containerRef}
-              className="mermaid-host inline-block [&_svg]:block [&_svg]:max-w-none [&_svg]:h-auto"
+              className="mermaid-host inline-block [&_svg]:block [&_svg]:h-auto [&_svg]:w-auto [&_svg]:max-w-none"
             />
           </TransformComponent>
         </div>
