@@ -1,6 +1,6 @@
 # Tasks (`workspace/tasks/`)
 
-**Purpose:** Workspace files for task tracking. The dashboard **TASKS** tab selects this folder in the sidebar and syncs the Fibonacci board with the JSON below.
+**Purpose:** Workspace files for task tracking. The dashboard **TASKS** tab is a **UI on top of** this folder: the board is not a separate database — it reads and writes **`task-lists.json`** (see the blue “Board = UI on a real file” callout in the app).
 
 **Files:**
 
